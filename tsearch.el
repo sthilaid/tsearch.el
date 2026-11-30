@@ -1,3 +1,4 @@
+;; -*- lexical-binding: t; -*-
 
 (defcustom tsearch-bin-path ""
   "path to binary folder containing the tsearch, tindex and tservice binaries"
@@ -19,26 +20,34 @@
   :type 'integer
   :group 'tsearch)
 
-(defun tindex ()
-  (interactive)
+(defun tsearch--bin (name)
+  (expand-file-name (if (eq system-type 'windows-nt) (concat name ".exe") name)
+                    tsearch-bin-path))
+
+(defun tindex (verbose?)
+  (interactive (list (y-or-n-p "verbose?")))
   (let ((extensions (seq-reduce (lambda (exts ext) (cons "-e" (cons ext exts))) tsearch-extensions '()))
-        (index (if (not (string= tsearch-index-path "")) (concat " -o " tsearch-index-path) "") )
-        )
-    (apply #'start-process "tindex" "*tindex*" (concat tsearch-bin-path "/tindex")
-           "-v"
+        (temp-file-list (expand-file-name "tindex-files" temporary-file-directory)))
+
+    (let ((coding-system-for-write 'utf-8-unix))
+     (with-temp-file temp-file-list
+       (dolist (s (ide-data-file-paths)) (insert s "\n"))))
+    
+    (apply #'start-process "tindex" "*tindex*" (tsearch--bin "tindex")
+           (if verbose? "-v" "") ;; todo fix no verbose...
            "-t" (number-to-string tsearch-indexing-thread-count)
            "-o" tsearch-index-path
-           (append extensions
-                   (list "-o" "/home/david/hacking/tsearch/.tindex") 
-                   (ide-data-file-paths)))
+           "-l" temp-file-list
+           "-o" tsearch-index-path
+           extensions)
     (switch-to-buffer "*tindex*")))
 
 (defun tservice (cmd)
   (interactive (list (completing-read "tservice: " '(start kill) nil t "" 'tservice-history)))
-  (cond ((string= cmd "start") (start-process "tservice" "*tservice*" (concat tsearch-bin-path "/tservice")
+  (cond ((string= cmd "start") (start-process "tservice" "*tservice*" (tsearch--bin "tservice")
                                               "-v"
                                               "-f" (expand-file-name tsearch-index-path)))
-        ((string= cmd "kill") (start-process "tservice" "*tservice*" (concat tsearch-bin-path "/tservice")
+        ((string= cmd "kill") (start-process "tservice" "*tservice*" (tsearch--bin "tservice")
                                              "-v"
                                              "-k"))
         (t (error "invalid tservice command: " cmd)))
@@ -48,7 +57,7 @@
   (interactive (list (read-string "search query: " "" 'tsearch-history "" nil)
                      (y-or-n-p "case sensitive? ")))
   (let ((case (if case-sensitive? "" "-i ")))
-    (grep (concat tsearch-bin-path "/tsearch -s -v " case search))))
+    (grep (concat (tsearch--bin "tsearch") " -s -v " case search))))
 
 (require 'ide)
 (provide 'tsearch)
